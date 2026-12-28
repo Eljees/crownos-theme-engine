@@ -67,8 +67,10 @@ fn write_missing(out: &mut String, entries: &[(&str, &str)], written: &mut [bool
     if written.iter().all(|done| *done) {
         return;
     }
-    let content_end = (out.trim_end().len() + 1).min(out.len());
-    let blank_tail = out.split_off(content_end);
+    // Whitespace before the first newline still belongs to the content line.
+    let trailing = &out[out.trim_end().len()..];
+    let blank_len = trailing.split_once('\n').map_or(0, |(_, tail)| tail.len());
+    let blank_tail = out.split_off(out.len() - blank_len);
     for (entry, done) in entries.iter().zip(written.iter_mut()) {
         if !mem::replace(done, true) {
             push_entry(out, *entry);
@@ -97,6 +99,22 @@ mod tests {
             set_keys(&updated, "Settings", &[("dark", "1")]),
             Cow::Borrowed(_)
         ));
+    }
+
+    #[test]
+    fn inserts_after_the_whole_line_before_blank_lines() {
+        for line in ["; note  ", "existing=value\t", "# note\u{2003}"] {
+            for tail in ["", "[Other]\nfont=Keep\n", "\n \t\n[Other]\nfont=Keep\n"] {
+                let input = format!("[Settings]\n{line}\n{tail}");
+                let expected = format!("[Settings]\n{line}\nfont=New\n{tail}");
+                let updated = set_keys(&input, "Settings", &[("font", "New")]);
+                assert_eq!(updated, expected);
+                assert!(matches!(
+                    set_keys(&updated, "Settings", &[("font", "New")]),
+                    Cow::Borrowed(_)
+                ));
+            }
+        }
     }
 
     #[test]
